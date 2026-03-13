@@ -37,7 +37,7 @@ export default function Home() {
   const [narratorVisible, setNarratorVisible] = useState<string | null>(null);
 
   // Timer state
-  const [timeLeft, setTimeLeft] = useState(30);
+  const [timeLeft, setTimeLeft] = useState(180);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Gallery state
@@ -117,7 +117,7 @@ export default function Home() {
   // Challenge mode timer
   const startTimer = useCallback(() => {
     if (!challengeMode) return;
-    setTimeLeft(30);
+    setTimeLeft(180);
     if (timerRef.current) clearInterval(timerRef.current);
     timerRef.current = setInterval(() => {
       setTimeLeft((prev) => {
@@ -393,7 +393,7 @@ export default function Home() {
                     Challenge Mode
                   </div>
                   <div className="text-xs text-slate-400">
-                    30 seconds per turn. Hesitate and the machine twists without
+                    3 minutes per turn. Hesitate and the machine twists without
                     you.
                   </div>
                 </div>
@@ -641,14 +641,14 @@ export default function Home() {
             {challengeMode && !isGenerating && isUserTurn && (
               <span
                 className={`font-mono font-bold ${
-                  timeLeft <= 10
-                    ? timeLeft <= 5
+                  timeLeft <= 30
+                    ? timeLeft <= 10
                       ? "text-red-400 animate-pulse"
                       : "text-orange-400"
                     : "text-slate-400"
                 }`}
               >
-                ⏱️ {timeLeft}s
+                ⏱️ {Math.floor(timeLeft / 60)}:{String(timeLeft % 60).padStart(2, "0")}
               </span>
             )}
           </div>
