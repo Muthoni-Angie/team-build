@@ -23,7 +23,7 @@ type StoryEntry = {
   turnNumber: number;
 };
 
-type GamePhase = "menu" | "playing" | "gallery";
+type GamePhase = "menu" | "playing" | "gameover" | "gallery";
 
 export default function Home() {
   // Game state
@@ -36,9 +36,13 @@ export default function Home() {
   const [shakeId, setShakeId] = useState<number | null>(null);
   const [narratorVisible, setNarratorVisible] = useState<string | null>(null);
 
-  // Timer state
-  const [timeLeft, setTimeLeft] = useState(180);
+  // Challenge turn timer state
+  const [timeLeft, setTimeLeft] = useState(30);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Global game timer (3 minutes)
+  const [gameTimeLeft, setGameTimeLeft] = useState(180);
+  const gameTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   // Gallery state
   const [savedStories, setSavedStories] = useState<SavedStory[]>([]);
@@ -114,10 +118,10 @@ export default function Home() {
     setSavedStories(getSavedStories());
   }, []);
 
-  // Challenge mode timer
+  // Challenge mode turn timer (30s)
   const startTimer = useCallback(() => {
     if (!challengeMode) return;
-    setTimeLeft(180);
+    setTimeLeft(30);
     if (timerRef.current) clearInterval(timerRef.current);
     timerRef.current = setInterval(() => {
       setTimeLeft((prev) => {
@@ -137,7 +141,44 @@ export default function Home() {
     }
   }, []);
 
-  // Handle timeout — auto-twist
+  // Global game timer (3 minutes)
+  const startGameTimer = useCallback(() => {
+    setGameTimeLeft(180);
+    if (gameTimerRef.current) clearInterval(gameTimerRef.current);
+    gameTimerRef.current = setInterval(() => {
+      setGameTimeLeft((prev) => {
+        if (prev <= 1) {
+          if (gameTimerRef.current) clearInterval(gameTimerRef.current);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+  }, []);
+
+  const stopGameTimer = useCallback(() => {
+    if (gameTimerRef.current) {
+      clearInterval(gameTimerRef.current);
+      gameTimerRef.current = null;
+    }
+  }, []);
+
+  // Handle game over — 3 min global timer
+  useEffect(() => {
+    if (gameTimeLeft === 0 && phase === "playing") {
+      stopTimer();
+      stopGameTimer();
+      if (typeof window !== "undefined" && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+      }
+      speakNarrator("And that's a wrap! The story has reached its chaotic conclusion.");
+      setIsGenerating(false);
+      setPhase("gameover");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gameTimeLeft]);
+
+  // Handle challenge turn timeout — auto-twist
   useEffect(() => {
     if (timeLeft === 0 && challengeMode && phase === "playing" && !isGenerating && isUserTurn) {
       handleTimeout();
@@ -244,6 +285,7 @@ export default function Home() {
     setNarratorVisible(null);
     setShowExport(false);
     setPhase("playing");
+    startGameTimer();
     if (challengeMode) {
       startTimer();
     }
@@ -251,6 +293,7 @@ export default function Home() {
 
   const resetToMenu = () => {
     stopTimer();
+    stopGameTimer();
     if (typeof window !== "undefined" && window.speechSynthesis) {
       window.speechSynthesis.cancel();
     }
@@ -393,7 +436,7 @@ export default function Home() {
                     Challenge Mode
                   </div>
                   <div className="text-xs text-slate-400">
-                    3 minutes per turn. Hesitate and the machine twists without
+                    30 seconds per turn. Hesitate and the machine twists without
                     you.
                   </div>
                 </div>
@@ -566,6 +609,116 @@ export default function Home() {
     );
   }
 
+  // ─── GAME OVER ──────────────────────────────────
+  if (phase === "gameover") {
+    return (
+      <div
+        className={`min-h-screen bg-gradient-to-br ${genreBg[genre]} text-white overflow-hidden`}
+      >
+        <FloatingParticles />
+        <div className="relative z-10 max-w-3xl mx-auto px-4 py-8 min-h-screen flex flex-col">
+          {/* Game Over Header */}
+          <div className="text-center py-8">
+            <div className="text-7xl mb-4">📖</div>
+            <h1
+              className={`text-3xl md:text-5xl font-black mb-2 bg-gradient-to-r ${genreColors[genre]} bg-clip-text text-transparent`}
+            >
+              Story Complete!
+            </h1>
+            <p className="text-slate-400 text-lg mb-1">
+              {chaos.emoji} Final chaos level: <span className="font-bold text-white">{chaos.label}</span>
+            </p>
+            <p className="text-slate-500 text-sm">
+              {turnNumber} turns · {story.filter((s) => s.author !== "narrator").length} entries · {GENRES.find((g) => g.id === genre)?.label}
+            </p>
+          </div>
+
+          {/* Full Story */}
+          <div className="flex-1 space-y-3 mb-6">
+            {story.map((entry, idx) => (
+              <div
+                key={idx}
+                className={`p-4 rounded-2xl ${
+                  entry.author === "narrator"
+                    ? "bg-amber-500/10 border border-amber-500/20 mx-6 text-center"
+                    : entry.author === "user"
+                    ? "bg-blue-500/10 border border-blue-500/20 ml-0 mr-8"
+                    : "bg-purple-500/10 border border-purple-500/20 ml-8 mr-0"
+                }`}
+              >
+                <div className="flex items-center gap-2 mb-1.5">
+                  <span
+                    className={`text-xs font-bold uppercase tracking-wider ${
+                      entry.author === "narrator"
+                        ? "text-amber-400"
+                        : entry.author === "user"
+                        ? "text-blue-400"
+                        : "text-purple-400"
+                    }`}
+                  >
+                    {entry.author === "narrator"
+                      ? "🎭 Narrator"
+                      : entry.author === "user"
+                      ? "You"
+                      : "Plot Twist Machine"}
+                  </span>
+                  {entry.author === "machine" && (
+                    <span className="text-xs px-2 py-0.5 rounded-full bg-red-500/20 text-red-400 font-medium">
+                      TWIST!
+                    </span>
+                  )}
+                </div>
+                <p
+                  className={`leading-relaxed ${
+                    entry.author === "narrator"
+                      ? "text-amber-200/80 italic text-sm"
+                      : "text-slate-200"
+                  }`}
+                >
+                  {entry.text}
+                </p>
+              </div>
+            ))}
+          </div>
+
+          {/* Actions */}
+          <div className="sticky bottom-0 pb-4 pt-2 bg-gradient-to-t from-slate-950 via-slate-950/95 to-transparent">
+            <div className="flex gap-3">
+              <button
+                onClick={handleCopyStory}
+                className="flex-1 h-12 bg-blue-500/20 hover:bg-blue-500/30 border border-blue-500/30 rounded-xl font-medium transition-all cursor-pointer"
+              >
+                {copied ? "✅ Copied!" : "📋 Copy Story"}
+              </button>
+              <button
+                onClick={() => {
+                  handleSaveStory();
+                }}
+                className="flex-1 h-12 bg-green-500/20 hover:bg-green-500/30 border border-green-500/30 rounded-xl font-medium transition-all cursor-pointer"
+              >
+                {savedToast ? "✅ Saved!" : "💾 Save to Gallery"}
+              </button>
+            </div>
+            <div className="flex gap-3 mt-3">
+              <button
+                onClick={startGame}
+                className="flex-1 h-12 bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-500 hover:to-pink-500 rounded-xl font-semibold transition-all active:scale-95 cursor-pointer"
+              >
+                🔄 Play Again
+              </button>
+              <button
+                onClick={resetToMenu}
+                className="flex-1 h-12 bg-white/5 border border-white/10 hover:bg-white/10 rounded-xl font-medium transition-all cursor-pointer"
+              >
+                ← Menu
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   // ─── PLAYING ─────────────────────────────────────
   return (
     <div
@@ -637,20 +790,34 @@ export default function Home() {
             <span>
               Turn {turnNumber} · {story.filter((s) => s.author !== "narrator").length} entries
             </span>
-            {/* Challenge Timer */}
-            {challengeMode && !isGenerating && isUserTurn && (
+            <div className="flex items-center gap-3">
+              {/* Challenge turn timer */}
+              {challengeMode && !isGenerating && isUserTurn && (
+                <span
+                  className={`font-mono font-bold ${
+                    timeLeft <= 10
+                      ? timeLeft <= 5
+                        ? "text-red-400 animate-pulse"
+                        : "text-orange-400"
+                      : "text-slate-400"
+                  }`}
+                >
+                  Turn: {timeLeft}s
+                </span>
+              )}
+              {/* Global game timer */}
               <span
                 className={`font-mono font-bold ${
-                  timeLeft <= 30
-                    ? timeLeft <= 10
+                  gameTimeLeft <= 30
+                    ? gameTimeLeft <= 10
                       ? "text-red-400 animate-pulse"
                       : "text-orange-400"
-                    : "text-slate-400"
+                    : "text-slate-300"
                 }`}
               >
-                ⏱️ {Math.floor(timeLeft / 60)}:{String(timeLeft % 60).padStart(2, "0")}
+                ⏱️ {Math.floor(gameTimeLeft / 60)}:{String(gameTimeLeft % 60).padStart(2, "0")}
               </span>
-            )}
+            </div>
           </div>
         </div>
 
